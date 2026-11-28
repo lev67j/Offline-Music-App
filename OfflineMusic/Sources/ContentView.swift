@@ -361,7 +361,7 @@ struct ContentView: View {
         !trackSearchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    /// Tracks of the selected playlist with one of the selected tags that
+    /// Tracks of the selected playlist with all selected tags that
     /// match the search query. Every word of the query must appear in the
     /// title, artist, album or tags; matching ignores case and diacritics
     /// (so "e" also finds "é"/"ё").
@@ -369,7 +369,7 @@ struct ContentView: View {
         var tracks = library.selectedTracks
         if !selectedTagKeys.isEmpty {
             tracks = tracks.filter { track in
-                track.tagList.contains { selectedTagKeys.contains(TrackTag.key($0)) }
+                selectedTagKeys.isSubset(of: track.tagList.map { TrackTag.key($0) })
             }
         }
         let tokens = trackSearchText
@@ -504,7 +504,7 @@ struct ContentView: View {
 }
 
 /// Horizontal row of tag chips. Several can be picked; the list then shows
-/// tracks that carry any of them.
+/// tracks that carry all of them.
 private struct TagFilterBar: View {
     let tags: [String]
     @Binding var selection: Set<String>
