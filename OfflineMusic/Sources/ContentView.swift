@@ -6,6 +6,7 @@ struct ContentView: View {
     @EnvironmentObject private var library: LibraryStore
     @EnvironmentObject private var player: MusicPlayer
 
+    @State private var showsPlaylists = false
     @State private var isImporting = false
     @State private var isShowingQueue = false
     @State private var isCreatingPlaylist = false
@@ -46,38 +47,36 @@ struct ContentView: View {
                 library.importAudioFiles(from: urls)
             }
         }
-        .sheet(isPresented: $isShowingQueue) {
+        .fullScreenCover(isPresented: $isShowingQueue) {
             QueueView()
                 .environmentObject(library)
                 .environmentObject(player)
         }
-        .sheet(isPresented: $isCreatingPlaylist) {
+        .fullScreenCover(isPresented: $isCreatingPlaylist) {
             NewPlaylistView()
                 .environmentObject(library)
         }
-        .sheet(isPresented: $isShowingMCPSettings) {
+        .fullScreenCover(isPresented: $isShowingMCPSettings) {
             MCPSettingsView()
                 .environmentObject(library)
         }
-        .sheet(item: $playlistPendingRename) { playlist in
+        .fullScreenCover(item: $playlistPendingRename) { playlist in
             RenamePlaylistView(playlist: playlist)
                 .environmentObject(library)
         }
-        .alert(
-            "Delete Playlist?",
-            isPresented: Binding(
-                get: { playlistPendingDeletion != nil },
-                set: { if !$0 { playlistPendingDeletion = nil } }
-            ),
-            presenting: playlistPendingDeletion
-        ) { playlist in
-            Button("Cancel", role: .cancel) {}
-            Button("Delete", role: .destructive) {
-                library.deletePlaylist(playlist.id)
-                playlistPendingDeletion = nil
+        .fullScreenCover(item: $playlistPendingDeletion) { playlist in
+            VStack(alignment: .leading, spacing: 16) {
+                Text("“\(playlist.name)” will be deleted. Its tracks will remain available in other playlists.")
+                Button("Delete Playlist", role: .destructive) {
+                    library.deletePlaylist(playlist.id)
+                    playlistPendingDeletion = nil
+                    showsPlaylists = false
+                }
+                .buttonStyle(MusicActionRow())
+                Spacer()
             }
-        } message: { playlist in
-            Text("\u{201c}\(playlist.name)\u{201d} will be deleted. Its tracks will remain available in other playlists.")
+            .padding(20)
+            .musicPage("Delete Playlist?", backLabel: "Cancel") { EmptyView() }
         }
         .fullScreenCover(
             isPresented: Binding(
@@ -110,13 +109,12 @@ struct ContentView: View {
 
     private var libraryContent: some View {
         ZStack(alignment: .bottom) {
-            AppBackground(
-                artworkURL: library.playlistCoverURL(for: library.selectedPlaylist)
-            )
+            MusicTheme.canvas.ignoresSafeArea()
 
             ScrollView {
-                VStack(spacing: 28) {
+                VStack(spacing: 18) {
                     topBar
+                    if showsPlaylists { playlistChoices }
                     playlistHeader
                     trackSection
                 }
@@ -166,65 +164,22 @@ struct ContentView: View {
     }
 
     private var topBar: some View {
-        HStack(spacing: 12) {
-            Menu {
-                ForEach(library.playlists) { playlist in
-                    Button {
-                        withAnimation(.smooth(duration: 0.22)) {
-                            library.selectPlaylist(playlist.id)
-                        }
-                    } label: {
-                        Label(
-                            playlist.name,
-                            systemImage: playlist.id == library.selectedPlaylist?.id
-                                ? "checkmark"
-                                : "music.note.list"
-                        )
-                    }
-                }
-
-                Divider()
-
-                Button {
-                    isCreatingPlaylist = true
-                } label: {
-                    Label("New Playlist", systemImage: "plus")
-                }
-
-                if let selectedPlaylist = library.selectedPlaylist {
-                    Button {
-                        playlistPendingRename = selectedPlaylist
-                    } label: {
-                        Label("Rename Playlist", systemImage: "pencil")
-                    }
-
-                    if library.playlists.count > 1 {
-                        Button(role: .destructive) {
-                            playlistPendingDeletion = selectedPlaylist
-                        } label: {
-                            Label("Delete Playlist", systemImage: "trash")
-                        }
-                    }
-                }
+        HStack(spacing: 6) {
+            Button {
+                withAnimation(.easeOut(duration: 0.18)) { showsPlaylists.toggle() }
             } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "music.note.list")
-
-                    Text(library.selectedPlaylist?.name ?? "Playlist")
-                        .lineLimit(1)
-
-                    Image(systemName: "chevron.down")
-                        .font(.caption.weight(.bold))
+                HStack(spacing: 10) {
+                    Image(systemName: "books.vertical.fill")
+                        .font(.title2)
+                    Text("Your Library")
+                        .font(.title.bold())
+                    Image(systemName: showsPlaylists ? "chevron.up" : "chevron.down")
+                        .font(.caption.bold())
                 }
-                .font(.headline)
-                .foregroundStyle(.primary)
-                .padding(.horizontal, 16)
-                .frame(height: 48)
-                .spotifyCapsule()
-                .contentShape(Capsule())
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .contentShape(Capsule())
             .accessibilityLabel("Switch playlist")
             .accessibilityValue(library.selectedPlaylist?.name ?? "Playlist")
 
@@ -235,8 +190,8 @@ struct ContentView: View {
             } label: {
                 Image(systemName: "gearshape.fill")
                     .font(.title3.weight(.semibold))
-                    .frame(width: 48, height: 48)
-                    .spotifyCircle()
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Settings")
@@ -246,26 +201,86 @@ struct ContentView: View {
             } label: {
                 Image(systemName: "plus")
                     .font(.title3.weight(.semibold))
-                    .frame(width: 48, height: 48)
-                    .spotifyCircle()
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Import tracks")
         }
     }
 
+    private var playlistChoices: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            ForEach(library.playlists) { playlist in
+                Button {
+                    withAnimation(.smooth(duration: 0.22)) {
+                        library.selectPlaylist(playlist.id)
+                        showsPlaylists = false
+                    }
+                } label: {
+                    Label(
+                        playlist.name,
+                        systemImage: playlist.id == library.selectedPlaylist?.id
+                            ? "checkmark"
+                            : "music.note.list"
+                    )
+                }
+            }
+
+            Divider()
+
+            Button {
+                isCreatingPlaylist = true
+            } label: {
+                Label("New Playlist", systemImage: "plus")
+            }
+
+            if let selectedPlaylist = library.selectedPlaylist {
+                Button {
+                    playlistPendingRename = selectedPlaylist
+                } label: {
+                    Label("Rename Playlist", systemImage: "pencil")
+                }
+
+                if library.playlists.count > 1 {
+                    Button(role: .destructive) {
+                        playlistPendingDeletion = selectedPlaylist
+                    } label: {
+                        Label("Delete Playlist", systemImage: "trash")
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 16)
+        .background(MusicTheme.surface)
+        .buttonStyle(MusicActionRow())
+    }
+
     private var playlistHeader: some View {
         VStack(spacing: 20) {
-            ZStack(alignment: .bottomTrailing) {
+            HStack(alignment: .bottom, spacing: 18) {
                 ArtworkView(
                     url: library.playlistCoverURL(
                         for: library.selectedPlaylist
                     ),
-                    size: 222,
-                    cornerRadius: 4
+                    size: 132,
+                    cornerRadius: 2
                 )
-                .shadow(color: .black.opacity(0.4), radius: 12, y: 6)
-
+                VStack(alignment: .leading, spacing: 7) {
+                    Text("PLAYLIST")
+                        .font(.caption2.bold())
+                        .tracking(1.4)
+                    Text(library.selectedPlaylist?.name ?? "Offline Music")
+                        .font(.largeTitle.bold())
+                        .lineLimit(3)
+                    Text(playlistSummary)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            HStack(spacing: 8) {
                 PhotosPicker(
                     selection: $coverPickerItem,
                     matching: .images
@@ -274,26 +289,11 @@ struct ContentView: View {
                         .font(.headline.weight(.semibold))
                         .foregroundStyle(.primary)
                         .frame(width: 46, height: 46)
-                        .spotifyCircle()
-                        .padding(14)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Set playlist cover")
-            }
-
-            HStack(alignment: .center, spacing: 8) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(library.selectedPlaylist?.name ?? "Offline Music")
-                        .font(.largeTitle.weight(.bold))
-                        .lineLimit(2)
-                        .minimumScaleFactor(0.72)
-
-                    Text(playlistSummary)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-
+                Spacer()
                 Button {
                     player.toggleShuffle()
                 } label: {
@@ -392,7 +392,7 @@ struct ContentView: View {
             }
 
             HStack {
-                Text("Song")
+                Text("Tracks").font(.title3.bold()).foregroundStyle(.white)
 
                 Spacer()
 
@@ -424,11 +424,7 @@ struct ContentView: View {
                 .accessibilityLabel("Sort newest first")
                 .accessibilityHint("Places recently added tracks first and saves the order")
 
-                Text("Time")
-                    .frame(width: 56, alignment: .trailing)
 
-                Spacer()
-                    .frame(width: 44)
             }
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(.secondary)
@@ -632,6 +628,9 @@ private struct TrackRow: View {
     @EnvironmentObject private var library: LibraryStore
     @EnvironmentObject private var player: MusicPlayer
 
+    @State private var showsActions = false
+    @State private var choosesPlaylist = false
+
     let track: Track
     /// The search results this row belongs to, so playback follows them.
     var visibleTrackIDs: [UUID]?
@@ -682,14 +681,7 @@ private struct TrackRow: View {
 
             trackMenu
         }
-        .padding(.vertical, 10)
-        .padding(.horizontal, 8)
-        .background {
-            if isCurrent {
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(.white.opacity(0.07))
-            }
-        }
+        .padding(.vertical, 6)
     }
 
     private var isCurrent: Bool {
@@ -703,35 +695,9 @@ private struct TrackRow: View {
     }
 
     private var trackMenu: some View {
-        Menu {
-            Button {
-                library.addToQueue(track.id)
-            } label: {
-                Label("Add to Queue", systemImage: "text.line.last.and.arrowtriangle.forward")
-            }
-
-            Menu("Add to Playlist") {
-                ForEach(library.playlists) { playlist in
-                    Button(playlist.name) {
-                        library.add(
-                            track.id,
-                            to: playlist.id
-                        )
-                    }
-                }
-            }
-
-            if let playlistID = library.selectedPlaylist?.id {
-                Button(
-                    "Remove from Playlist",
-                    role: .destructive
-                ) {
-                    library.remove(
-                        track.id,
-                        from: playlistID
-                    )
-                }
-            }
+        Button {
+            choosesPlaylist = false
+            showsActions = true
         } label: {
             Image(systemName: "ellipsis")
                 .font(.title3.weight(.semibold))
@@ -741,6 +707,35 @@ private struct TrackRow: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Track actions")
+        .fullScreenCover(isPresented: $showsActions) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    if choosesPlaylist {
+                        ForEach(library.playlists) { playlist in
+                            Button(playlist.name) {
+                                library.add(track.id, to: playlist.id)
+                                showsActions = false
+                            }
+                        }
+                    } else {
+                        Button("Add to Queue", systemImage: "text.line.last.and.arrowtriangle.forward") {
+                            library.addToQueue(track.id)
+                            showsActions = false
+                        }
+                        Button("Add to Playlist", systemImage: "music.note.list") { choosesPlaylist = true }
+                        if let playlistID = library.selectedPlaylist?.id {
+                            Button("Remove from Playlist", systemImage: "minus.circle", role: .destructive) {
+                                showsActions = false
+                                library.remove(track.id, from: playlistID)
+                            }
+                        }
+                    }
+                }
+                .buttonStyle(MusicActionRow())
+                .padding(.horizontal, 20)
+            }
+            .musicPage(choosesPlaylist ? "Add to Playlist" : track.title) { EmptyView() }
+        }
     }
 }
 
@@ -761,7 +756,7 @@ private struct PlayerIsland: View {
                         ArtworkView(
                             url: library.coverFileURL(named: track.coverFileName),
                             size: 50,
-                            cornerRadius: 12
+                            cornerRadius: 3
                         )
                         .overlay(alignment: .bottomTrailing) {
                             if track.hasLyrics {
@@ -821,7 +816,7 @@ private struct PlayerIsland: View {
             Button {
                 player.nextTrack()
             } label: {
-                Image(systemName: "forward.fill")
+                Image(systemName: "forward.end.fill")
                     .font(.title3.weight(.semibold))
                     .frame(width: 40, height: 44)
             }
@@ -921,17 +916,18 @@ private struct NowPlayingArtworkView: View {
                     VStack(spacing: 0) {
                         HStack {
                             Button { dismiss() } label: {
-                                Label("Back", systemImage: "arrow.left")
-                                    .font(.subheadline.weight(.bold))
-                                    .foregroundStyle(.white)
-                                    .padding(.horizontal, 15)
-                                    .frame(height: 44)
-                                    .spotifyCapsule()
+                                Image(systemName: "chevron.down")
+                                    .font(.title3.bold())
+                                    .frame(width: 44, height: 44)
+                                    .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
                             .accessibilityLabel("Back")
 
-                            Spacer()
+                            Text("Now playing")
+                                .font(.headline.bold())
+                                .frame(maxWidth: .infinity)
+                                .padding(.trailing, 44)
                         }
 
                         ArtworkView(
@@ -951,11 +947,6 @@ private struct NowPlayingArtworkView: View {
                             }
                         }
                         .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                        .overlay {
-                            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                .strokeBorder(.white.opacity(0.15), lineWidth: 1)
-                                .allowsHitTesting(false)
-                        }
                         .overlay(alignment: .bottomTrailing) {
                             PhotosPicker(selection: $coverPickerItem, matching: .images) {
                                 Image(systemName: "photo.badge.plus")
@@ -973,7 +964,7 @@ private struct NowPlayingArtworkView: View {
                             .buttonStyle(.plain)
                             .accessibilityLabel("Change track artwork")
                         }
-                        .shadow(color: .black.opacity(0.48), radius: 34, y: 22)
+
                         .padding(.top, 12)
 
                         VStack(alignment: .leading, spacing: 4) {
@@ -1029,7 +1020,7 @@ private struct NowPlayingArtworkView: View {
                                     }
                                     .frame(maxWidth: .infinity)
                                     .frame(height: 50)
-                                    .spotifyCapsule()
+                                    .background(MusicTheme.surface, in: Capsule())
 
                                     Button("Save") {
                                         library.setLyrics(lyricsDraft, for: track.id)
@@ -1056,6 +1047,8 @@ private struct NowPlayingArtworkView: View {
                             }
                             .textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(18)
+                            .background(MusicTheme.surface, in: RoundedRectangle(cornerRadius: 8))
                             .padding(.top, 32)
                         } else {
                             VStack(spacing: 14) {
@@ -1144,7 +1137,7 @@ private struct NowPlayingArtworkView: View {
                 .font(.headline.weight(.semibold))
                 .frame(maxWidth: .infinity)
                 .frame(height: 52)
-                .spotifyCapsule()
+                .background(MusicTheme.surface, in: Capsule())
         }
         .buttonStyle(.plain)
     }
@@ -1165,7 +1158,8 @@ private struct TrackTagsRow: View {
     @EnvironmentObject private var library: LibraryStore
 
     let track: Track
-    @State private var isNamingTag = false
+    @State private var showsTagEditor = false
+    @State private var tagPendingRemoval: String?
     @State private var newTag = ""
 
     var body: some View {
@@ -1179,26 +1173,14 @@ private struct TrackTagsRow: View {
                     .padding(.horizontal, 9)
                     .frame(height: 24)
                     .background(.white.opacity(0.12), in: Capsule())
-                    .contextMenu {
-                        Button("Remove Tag", systemImage: "minus.circle", role: .destructive) {
-                            library.removeTag(tag, from: track.id)
-                        }
-                    }
+                    .onLongPressGesture { tagPendingRemoval = tag }
                     .accessibilityLabel("Tag \(tag)")
                     .accessibilityAction(named: "Remove") { library.removeTag(tag, from: track.id) }
             }
 
-            Menu {
-                Button("New Tag…", systemImage: "plus") {
-                    newTag = ""
-                    isNamingTag = true
-                }
-                if !suggestions.isEmpty {
-                    Divider()
-                    ForEach(suggestions, id: \.self) { tag in
-                        Button("#\(tag)") { library.addTag(tag, to: track.id) }
-                    }
-                }
+            Button {
+                newTag = ""
+                showsTagEditor = true
             } label: {
                 Image(systemName: "plus")
                     .font(.caption2.weight(.bold))
@@ -1210,13 +1192,44 @@ private struct TrackTagsRow: View {
             .accessibilityLabel("Add tag")
         }
         .frame(maxWidth: .infinity)
-        .alert("New Tag", isPresented: $isNamingTag) {
-            TextField("Tag", text: $newTag)
-                .textInputAutocapitalization(.never)
-            Button("Cancel", role: .cancel) {}
-            Button("Add") { library.addTag(newTag, to: track.id) }
-        } message: {
-            Text("For example: gym, calm, road.")
+        .fullScreenCover(isPresented: $showsTagEditor) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 8) {
+                    TextField("New tag", text: $newTag)
+                        .textInputAutocapitalization(.never)
+                        .padding(14)
+                        .background(MusicTheme.surface)
+                    ForEach(suggestions, id: \.self) { tag in
+                        Button("#\(tag)") {
+                            library.addTag(tag, to: track.id)
+                            showsTagEditor = false
+                        }
+                        .buttonStyle(MusicActionRow())
+                    }
+                }
+                .padding(20)
+            }
+            .musicPage("Add tag", backLabel: "Cancel") {
+                Button("Add") {
+                    library.addTag(newTag, to: track.id)
+                    showsTagEditor = false
+                }
+                .disabled(newTag.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        }
+        .overlay {
+            if let tag = tagPendingRemoval {
+                HStack {
+                    Button("Cancel") { tagPendingRemoval = nil }
+                    Button("Remove #\(tag)", role: .destructive) {
+                        library.removeTag(tag, from: track.id)
+                        tagPendingRemoval = nil
+                    }
+                }
+                .padding(10)
+                .background(MusicTheme.surface)
+                .buttonStyle(.plain)
+            }
         }
     }
 }
@@ -1276,22 +1289,36 @@ private struct PlaybackScrubber: View {
                 let position = min(isDragging ? draggedPosition : player.playbackPosition, duration)
 
                 VStack(spacing: 6) {
-                    Slider(
-                        value: Binding(
-                            get: { position },
-                            set: { draggedPosition = $0 }
-                        ),
-                        in: 0...max(duration, 1),
-                        onEditingChanged: { editing in
-                            if editing {
-                                draggedPosition = player.playbackPosition
-                            } else {
-                                player.seek(to: draggedPosition)
-                            }
-                            isDragging = editing
+                    GeometryReader { geometry in
+                        let width = max(geometry.size.width, 1)
+                        let progress = duration > 0 ? position / duration : 0
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(Color(white: 0.32)).frame(height: 4)
+                            Capsule().fill(.white).frame(width: width * progress, height: 4)
+                            Circle().fill(.white).frame(width: 12, height: 12)
+                                .offset(x: max(0, (width - 12) * progress))
                         }
-                    )
-                    .tint(.white)
+                        .frame(maxHeight: .infinity)
+                        .contentShape(Rectangle())
+                        .gesture(DragGesture(minimumDistance: 0)
+                            .onChanged { value in
+                                isDragging = true
+                                draggedPosition = min(max(value.location.x / width, 0), 1) * duration
+                            }
+                            .onEnded { value in
+                                player.seek(to: min(max(value.location.x / width, 0), 1) * duration)
+                                isDragging = false
+                            })
+                    }
+                    .frame(height: 44)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityAdjustableAction { direction in
+                        switch direction {
+                        case .increment: player.seek(to: min(duration, position + 5))
+                        case .decrement: player.seek(to: max(0, position - 5))
+                        @unknown default: break
+                        }
+                    }
                     .disabled(duration <= 0)
                     .accessibilityLabel("Playback position")
                     .accessibilityValue("\(formattedTime(position)) of \(formattedTime(duration))")
@@ -1323,7 +1350,7 @@ private struct PlaybackScrubber: View {
                 Button {
                     player.previousTrack()
                 } label: {
-                    Image(systemName: "backward.fill")
+                    Image(systemName: "backward.end.fill")
                         .font(.title.weight(.semibold))
                         .frame(width: 56, height: 56)
                 }
@@ -1340,7 +1367,7 @@ private struct PlaybackScrubber: View {
                         .foregroundStyle(.black)
                         .frame(width: 76, height: 76)
                         .background(.white, in: Circle())
-                        .shadow(color: .black.opacity(0.3), radius: 16, y: 8)
+
                 }
                 .accessibilityLabel(player.isPlaying ? "Pause" : "Play")
 
@@ -1349,7 +1376,7 @@ private struct PlaybackScrubber: View {
                 Button {
                     player.nextTrack()
                 } label: {
-                    Image(systemName: "forward.fill")
+                    Image(systemName: "forward.end.fill")
                         .font(.title.weight(.semibold))
                         .frame(width: 56, height: 56)
                 }
@@ -1469,12 +1496,29 @@ private struct QueueView: View {
     @EnvironmentObject private var player: MusicPlayer
 
     var body: some View {
-        NavigationStack {
+        VStack(spacing: 0) {
+            HStack {
+                Button { dismiss() } label: {
+                    Image(systemName: "chevron.down").frame(width: 44, height: 44)
+                }
+                .accessibilityLabel("Done")
+                Text("Queue").font(.title.bold())
+                Spacer()
+                Button {
+                    withAnimation(.smooth(duration: 0.22)) { library.shuffleQueue() }
+                } label: {
+                    Image(systemName: "shuffle").frame(width: 44, height: 44)
+                }
+                .accessibilityLabel("Shuffle Queue")
+                .disabled(library.queue.count < 2)
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 16)
             List {
                 if let track = player.currentTrack {
                     Section("Now Playing") {
                         QueueTrackLabel(track: track, isCurrent: true)
-                            .listRowBackground(Color.white.opacity(0.08))
+                            .listRowBackground(Color.clear)
                     }
                 }
 
@@ -1514,29 +1558,10 @@ private struct QueueView: View {
                     }
                 }
             }
-            .listStyle(.insetGrouped)
+            .listStyle(.plain)
             .scrollContentBackground(.hidden)
-            .background(MusicTheme.canvas.ignoresSafeArea())
-            .navigationTitle("Queue")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button {
-                        withAnimation(.smooth(duration: 0.22)) {
-                            library.shuffleQueue()
-                        }
-                    } label: {
-                        Label("Shuffle Queue", systemImage: "shuffle")
-                    }
-                    .disabled(library.queue.count < 2)
-                }
-
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Done") { dismiss() }
-                        .fontWeight(.semibold)
-                }
-            }
         }
+        .background(MusicTheme.canvas.ignoresSafeArea())
         .preferredColorScheme(.dark)
     }
 }
@@ -1585,6 +1610,17 @@ private struct QueueTrackLabel: View {
     }
 }
 
+private func playlistNameField(_ name: Binding<String>) -> some View {
+    VStack(alignment: .leading) {
+        TextField("Playlist name", text: name)
+            .font(.title.bold())
+            .padding(.vertical, 12)
+        Rectangle().fill(Color(white: 0.4)).frame(height: 1)
+        Spacer()
+    }
+    .padding(20)
+}
+
 private struct NewPlaylistView: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var library: LibraryStore
@@ -1592,33 +1628,13 @@ private struct NewPlaylistView: View {
     @State private var name = ""
 
     var body: some View {
-        NavigationStack {
-            Form {
-                TextField(
-                    "Playlist name",
-                    text: $name
-                )
-            }
-            .navigationTitle("New Playlist")
-            .toolbar {
-                ToolbarItem(
-                    placement: .cancellationAction
-                ) {
-                    Button("Cancel") {
-                        dismiss()
-                    }
-                }
-
-                ToolbarItem(
-                    placement: .confirmationAction
-                ) {
-                    Button("Create") {
-                        library.createPlaylist(named: name)
-                        dismiss()
-                    }
+        playlistNameField($name)
+            .musicPage("New Playlist", backLabel: "Cancel") {
+                Button("Create") {
+                    library.createPlaylist(named: name)
+                    dismiss()
                 }
             }
-        }
     }
 }
 
@@ -1639,25 +1655,12 @@ private struct RenamePlaylistView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            Form {
-                TextField("Playlist name", text: $name)
-                    .submitLabel(.done)
-                    .onSubmit(save)
+        playlistNameField($name)
+            .submitLabel(.done)
+            .onSubmit(save)
+            .musicPage("Rename Playlist", backLabel: "Cancel") {
+                Button("Save", action: save).disabled(trimmedName.isEmpty)
             }
-            .navigationTitle("Rename Playlist")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
-
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save", action: save)
-                        .disabled(trimmedName.isEmpty)
-                }
-            }
-        }
     }
 
     private func save() {
@@ -1725,29 +1728,6 @@ private struct ArtworkView: View {
     }
 }
 
-private struct AppBackground: View {
-    let artworkURL: URL?
-    @State private var colors = ArtworkPalette.fallback
-
-    var body: some View {
-        MusicTheme.background(artworkColor: colors[0])
-        .task(id: artworkURL?.path) {
-            guard let path = artworkURL?.path else {
-                withAnimation(.easeInOut(duration: 0.35)) {
-                    colors = ArtworkPalette.fallback
-                }
-                return
-            }
-            let palette = await Task.detached(priority: .utility) {
-                ArtworkPalette.colors(fromImageAt: path)
-            }.value
-            withAnimation(.easeInOut(duration: 0.45)) {
-                colors = palette
-            }
-        }
-    }
-}
-
 enum MusicTheme {
     static let canvas = Color(white: 0.07)
     static let surface = Color(white: 0.16)
@@ -1767,13 +1747,49 @@ enum MusicTheme {
     }
 }
 
-private extension View {
-    func spotifyCapsule() -> some View {
-        background(MusicTheme.surface, in: Capsule())
+private struct MusicActionRow: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.body.weight(.medium))
+            .foregroundStyle(configuration.role == .destructive ? Color.red : .white)
+            .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+            .contentShape(Rectangle())
+            .opacity(configuration.isPressed ? 0.6 : 1)
     }
+}
 
-    func spotifyCircle() -> some View {
-        background(MusicTheme.surface, in: Circle())
+extension View {
+    func musicPage<Actions: View>(_ title: String, backLabel: String = "Back",
+                                  backDisabled: Bool = false, @ViewBuilder actions: () -> Actions) -> some View {
+        modifier(MusicPage(title: title, backLabel: backLabel, backDisabled: backDisabled, actions: actions()))
+    }
+}
+
+private struct MusicPage<Actions: View>: ViewModifier {
+    @Environment(\.dismiss) private var dismiss
+    let title: String
+    let backLabel: String
+    let backDisabled: Bool
+    let actions: Actions
+
+    func body(content: Content) -> some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Button { dismiss() } label: {
+                    Image(systemName: "arrow.left").frame(width: 44, height: 44)
+                }
+                .disabled(backDisabled)
+                .accessibilityLabel(backLabel)
+                Text(title).font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                Spacer()
+                actions.font(.headline).foregroundStyle(Color.accentColor)
+            }
+            .padding(.horizontal, 12)
+            .buttonStyle(.plain)
+            content
+        }
+        .background(MusicTheme.canvas.ignoresSafeArea())
+        .toolbar(.hidden, for: .navigationBar)
     }
 }
 

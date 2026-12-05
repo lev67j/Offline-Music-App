@@ -37,7 +37,7 @@ final class OfflineMusicUITests: XCTestCase {
         let labeledTrack = app.buttons["Listening history: Glass Garden"]
         XCTAssertTrue(labeledTrack.waitForExistence(timeout: 5))
         labeledTrack.tap()
-        XCTAssertTrue(app.navigationBars["Glass Garden"].exists)
+        XCTAssertTrue(app.staticTexts["Glass Garden"].exists)
         XCTAssertTrue(app.staticTexts["Listening date"].firstMatch.exists)
     }
 
@@ -114,6 +114,35 @@ final class OfflineMusicUITests: XCTestCase {
         app.buttons["Up next"].tap()
         sleep(1)
         attach("4-queue")
+    }
+
+    func testLibraryAndActionPagesReturnToPlaylist() {
+        app.buttons["Switch playlist"].tap()
+        app.buttons["New Playlist"].tap()
+        XCTAssertTrue(app.textFields["Playlist name"].waitForExistence(timeout: 5))
+        app.buttons["Cancel"].tap()
+        app.buttons["Switch playlist"].tap()
+        app.buttons["Track actions"].firstMatch.tap()
+        app.buttons["Add to Playlist"].tap()
+        XCTAssertTrue(app.buttons["Demo"].exists)
+        app.buttons["Back"].tap()
+        app.buttons["Settings"].tap()
+        app.buttons["Done"].tap()
+        XCTAssertTrue(app.buttons["Play playlist"].isHittable)
+    }
+
+    func testSeekOnThePlaybackBar() {
+        row("Glass Garden").tap()
+        app.buttons["Now playing: Glass Garden, Lumen Drift"].tap()
+        let bar = app.descendants(matching: .any)["Playback position"].firstMatch
+        XCTAssertTrue(bar.waitForExistence(timeout: 5))
+        bar.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        let halfway = NSPredicate { _, _ in
+            guard let value = bar.value as? String else { return false }
+            return ["0:59", "1:00", "1:01"].contains { value.hasPrefix($0 + " of ") }
+        }
+        expectation(for: halfway, evaluatedWith: nil)
+        waitForExpectations(timeout: 5)
     }
 
     // MARK: Helpers

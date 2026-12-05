@@ -4,7 +4,6 @@ import UIKit
 struct MCPSettingsView: View {
     @EnvironmentObject private var player: MusicPlayer
     @EnvironmentObject private var library: LibraryStore
-    @Environment(\.dismiss) private var dismiss
     @State private var isImportingLibrary = false
     @State private var exportFolderURL: URL?
     @State private var isShowingExporter = false
@@ -146,12 +145,8 @@ struct MCPSettingsView: View {
             }
             .scrollContentBackground(.hidden)
             .background(MusicTheme.canvas)
-            .navigationTitle("Settings")
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
-                }
-            }
+            .listStyle(.plain)
+            .musicPage("Settings", backLabel: "Done") { EmptyView() }
             .task {
                 await library.syncNow()
                 await library.refreshMCPConnections()
@@ -202,40 +197,41 @@ private struct PlaylistExportView: View {
                     .foregroundStyle(.secondary)
             }
             ForEach(library.playlists) { playlist in
-                Toggle(isOn: Binding(
-                    get: { selection.contains(playlist.id) },
-                    set: { selected in
-                        if selected {
-                            selection.insert(playlist.id)
-                        } else {
-                            selection.remove(playlist.id)
+                Button {
+                    if selection.contains(playlist.id) {
+                        selection.remove(playlist.id)
+                    } else {
+                        selection.insert(playlist.id)
+                    }
+                } label: {
+                    HStack {
+                        VStack(alignment: .leading) {
+                            Text(playlist.name)
+                            Text("\(playlist.trackIDs.count) tracks")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
                         }
+                        Spacer()
+                        Image(systemName: selection.contains(playlist.id) ? "checkmark.circle.fill" : "circle")
+                            .foregroundStyle(selection.contains(playlist.id) ? Color.accentColor : .secondary)
                     }
-                )) {
-                    VStack(alignment: .leading) {
-                        Text(playlist.name)
-                        Text("\(playlist.trackIDs.count) tracks")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selection.contains(playlist.id) ? .isSelected : [])
             }
         }
         .disabled(isPreparing || isShowingFiles)
         .scrollContentBackground(.hidden)
         .background(MusicTheme.canvas)
-        .navigationTitle("Export playlists")
-        .navigationBarBackButtonHidden(isPreparing)
+        .listStyle(.plain)
         .interactiveDismissDisabled(isPreparing)
-        .toolbar {
-            ToolbarItem(placement: .confirmationAction) {
-                if isPreparing {
-                    ProgressView()
-                        .accessibilityLabel("Preparing export")
-                } else {
-                    Button("Export", action: prepareExport)
-                        .disabled(availableSelection.isEmpty || isShowingFiles)
-                }
+        .musicPage("Export playlists", backDisabled: isPreparing) {
+            if isPreparing {
+                ProgressView().accessibilityLabel("Preparing export")
+            } else {
+                Button("Export", action: prepareExport)
+                    .disabled(availableSelection.isEmpty || isShowingFiles)
             }
         }
         .sheet(isPresented: $isShowingFiles, onDismiss: {
@@ -250,10 +246,11 @@ private struct PlaylistExportView: View {
                 }
             }
         }
-        .alert("Export failed", isPresented: $isShowingError) {
-            Button("OK", role: .cancel) {}
-        } message: {
+        .fullScreenCover(isPresented: $isShowingError) {
             Text(errorMessage)
+                .padding(20)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .musicPage("Export failed", backLabel: "OK") { EmptyView() }
         }
     }
 
@@ -277,6 +274,7 @@ private struct ListeningHistoryView: View {
     @ObservedObject var history: ListeningHistory
     @Environment(\.calendar) private var calendar
     @State private var year: Int?
+    @State private var showsPeriods = false
 
     var body: some View {
         let years = Set(history.tracks.values.flatMap { track in
@@ -294,9 +292,13 @@ private struct ListeningHistoryView: View {
                 Text("History storage error: \(error)").foregroundStyle(.secondary)
             }
             Section {
-                Picker("Period", selection: $year) {
-                    Text("All time").tag(Int?.none)
-                    ForEach(years, id: \.self) { Text(String($0)).tag(Optional($0)) }
+                DisclosureGroup(isExpanded: $showsPeriods) {
+                    Button("All time") { year = nil; showsPeriods = false }
+                    ForEach(years, id: \.self) { option in
+                        Button(String(option)) { year = option; showsPeriods = false }
+                    }
+                } label: {
+                    LabeledContent("Period", value: year.map { String($0) } ?? "All time")
                 }
             } footer: {
                 Text("Each time a track starts counts as one play. Resuming after a pause continues the same play.")
@@ -316,7 +318,9 @@ private struct ListeningHistoryView: View {
                                         .accessibilityIdentifier("Listening date")
                                 }
                             }
-                            .navigationTitle(track.title)
+                            .listStyle(.plain)
+                            .scrollContentBackground(.hidden)
+                            .musicPage(track.title) { EmptyView() }
                         } label: {
                             LabeledContent(track.title, value: track.heardBeforeUpdate ? "≥ \(track.minimumCount)" : String(track.minimumCount))
                         }
@@ -325,6 +329,8 @@ private struct ListeningHistoryView: View {
                 }
             }
         }
-        .navigationTitle("Listening history")
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .musicPage("Listening history") { EmptyView() }
     }
 }
