@@ -955,27 +955,46 @@ private struct NowPlayingArtworkView: View {
                             Spacer()
                         }
 
-                        PhotosPicker(selection: $coverPickerItem, matching: .images) {
-                            ArtworkView(
-                                url: coverURL,
-                                size: min(UIScreen.main.bounds.width - 48, 390),
-                                cornerRadius: 24
-                            )
-                            .overlay {
-                                RoundedRectangle(cornerRadius: 24, style: .continuous)
-                                    .stroke(.white.opacity(0.15), lineWidth: 1)
+                        ArtworkView(
+                            url: coverURL,
+                            size: min(UIScreen.main.bounds.width - 48, 390),
+                            cornerRadius: 24
+                        )
+                        .blur(radius: track.hasLyrics ? 4 : 0)
+                        .overlay {
+                            if track.hasLyrics {
+                                LinearGradient(
+                                    colors: [.black.opacity(0.42), .black.opacity(0.68)],
+                                    startPoint: .top, endPoint: .bottom
+                                )
+
+                                coverLyrics(for: track)
                             }
-                            .overlay(alignment: .bottomTrailing) {
+                        }
+                        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                                .strokeBorder(.white.opacity(0.15), lineWidth: 1)
+                                .allowsHitTesting(false)
+                        }
+                        .overlay(alignment: .bottomTrailing) {
+                            PhotosPicker(selection: $coverPickerItem, matching: .images) {
                                 Image(systemName: "photo.badge.plus")
                                     .font(.headline.weight(.semibold))
                                     .frame(width: 48, height: 48)
                                     .background(.ultraThinMaterial, in: Circle())
                                     .padding(14)
+                                    .frame(
+                                        maxWidth: track.hasLyrics ? nil : .infinity,
+                                        maxHeight: track.hasLyrics ? nil : .infinity,
+                                        alignment: .bottomTrailing
+                                    )
+                                    .contentShape(Rectangle())
                             }
-                            .shadow(color: .black.opacity(0.48), radius: 34, y: 22)
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Change track artwork")
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Change track artwork")
+                        .shadow(color: .black.opacity(0.48), radius: 34, y: 22)
                         .padding(.top, 12)
 
                         VStack(spacing: 7) {
@@ -1106,6 +1125,30 @@ private struct NowPlayingArtworkView: View {
                 await MainActor.run { coverPickerItem = nil }
             }
         }
+    }
+
+    private func coverLyrics(for track: Track) -> some View {
+        let lines = lyricLines(for: track).filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+        return GeometryReader { geometry in
+            ScrollView(.vertical) {
+                LazyVStack(spacing: 0) {
+                    ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                        ViewThatFits(in: .vertical) {
+                            Text(verbatim: line)
+                            ScrollView { Text(verbatim: line) }
+                        }
+                        .font(.title.bold())
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 24)
+                        .frame(width: geometry.size.width, height: geometry.size.height)
+                    }
+                }
+            }
+            .scrollTargetBehavior(.paging)
+            .scrollIndicators(.hidden)
+            .accessibilityIdentifier("coverLyrics")
+        }
+        .padding(.vertical, 66)
     }
 
     private func lyricLines(for track: Track) -> [String] {
