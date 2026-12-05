@@ -15,7 +15,6 @@ struct ContentView: View {
     @State private var artworkTrackID: UUID?
     @State private var isShowingMCPSettings = false
     @State private var didRecordFirstFrame = false
-    @State private var albumAccentColor = ArtworkPalette.fallbackAccent
     @State private var trackSearchText = ""
     /// Tag keys picked in the tag bar; only tracks with one of them are shown.
     @State private var selectedTagKeys: Set<String> = []
@@ -29,25 +28,11 @@ struct ContentView: View {
                 launchContent
             }
         }
-        .tint(albumAccentColor)
-        .accentColor(albumAccentColor)
+        .tint(Color.accentColor)
         .task {
             guard await library.start() else { return }
             player.restorePlaybackState()
             await library.syncNow()
-        }
-        .task(id: selectedPlaylistArtworkURL?.path) {
-            guard let path = selectedPlaylistArtworkURL?.path else {
-                albumAccentColor = ArtworkPalette.fallbackAccent
-                return
-            }
-
-            let palette = await Task.detached(priority: .utility) {
-                ArtworkPalette.colors(fromImageAt: path)
-            }.value
-            withAnimation(.easeInOut(duration: 0.35)) {
-                albumAccentColor = ArtworkPalette.accentColor(from: palette)
-            }
         }
         .onAppear {
             guard !didRecordFirstFrame else { return }
@@ -155,16 +140,12 @@ struct ContentView: View {
                 )
                     .environmentObject(library)
                     .environmentObject(player)
-                    .padding(.horizontal, 18)
-                    .padding(.bottom, 12)
+                    .padding(.horizontal, 8)
+                    .padding(.bottom, 6)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
         .animation(.smooth(duration: 0.25), value: isTrackSearchFocused)
-    }
-
-    private var selectedPlaylistArtworkURL: URL? {
-        library.playlistCoverURL(for: library.selectedPlaylist)
     }
 
     private var launchContent: some View {
@@ -175,7 +156,7 @@ struct ContentView: View {
                     .font(.system(size: 44, weight: .bold))
                     .foregroundStyle(Color.accentColor)
                 Text("Offline Music")
-                    .font(.system(size: 28, weight: .bold, design: .rounded))
+                    .font(.system(size: 28, weight: .bold))
                 ProgressView()
                     .tint(Color.accentColor)
             }
@@ -280,15 +261,10 @@ struct ContentView: View {
                     url: library.playlistCoverURL(
                         for: library.selectedPlaylist
                     ),
-                    size: 264,
-                    cornerRadius: 24
+                    size: 222,
+                    cornerRadius: 4
                 )
-                .overlay {
-                    RoundedRectangle(cornerRadius: 24, style: .continuous)
-                        .stroke(.white.opacity(0.12), lineWidth: 1)
-                }
-                .shadow(color: Color.accentColor.opacity(0.32), radius: 44, y: 22)
-                .shadow(color: .black.opacity(0.35), radius: 18, y: 12)
+                .shadow(color: .black.opacity(0.4), radius: 12, y: 6)
 
                 PhotosPicker(
                     selection: $coverPickerItem,
@@ -305,38 +281,46 @@ struct ContentView: View {
                 .accessibilityLabel("Set playlist cover")
             }
 
-            VStack(spacing: 7) {
-                Text(library.selectedPlaylist?.name ?? "Offline Music")
-                    .font(.system(size: 36, weight: .bold, design: .rounded))
-                    .multilineTextAlignment(.center)
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.72)
+            HStack(alignment: .center, spacing: 8) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(library.selectedPlaylist?.name ?? "Offline Music")
+                        .font(.largeTitle.weight(.bold))
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.72)
 
-                Text(playlistSummary)
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(.white.opacity(0.52))
-            }
-
-            HStack(spacing: 16) {
-                Button {
-                    player.playSelectedPlaylist(visibleTrackIDs: visibleTrackIDs, onlyVisible: !selectedTagKeys.isEmpty)
-                } label: {
-                    Label("Play", systemImage: "play.fill")
-                        .mainActionButton()
+                    Text(playlistSummary)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
                 }
-                .buttonStyle(.plain)
-                .disabled(library.selectedTracks.isEmpty)
-                .accessibilityIdentifier("Play playlist")
+                .frame(maxWidth: .infinity, alignment: .leading)
 
                 Button {
                     player.toggleShuffle()
                 } label: {
                     Label("Shuffle", systemImage: "shuffle")
-                        .toggleActionButton(isOn: player.isShuffleEnabled)
+                        .labelStyle(.iconOnly)
+                        .font(.title3.weight(.semibold))
+                        .foregroundStyle(player.isShuffleEnabled ? Color.accentColor : .secondary)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .disabled(library.selectedTracks.isEmpty)
                 .accessibilityValue(player.isShuffleEnabled ? "On" : "Off")
+
+                Button {
+                    player.playSelectedPlaylist(visibleTrackIDs: visibleTrackIDs, onlyVisible: !selectedTagKeys.isEmpty)
+                } label: {
+                    Label("Play", systemImage: "play.fill")
+                        .labelStyle(.iconOnly)
+                        .font(.title2.weight(.bold))
+                        .foregroundStyle(.black)
+                        .frame(width: 56, height: 56)
+                        .background(Color.accentColor, in: Circle())
+                }
+                .buttonStyle(.plain)
+                .disabled(library.selectedTracks.isEmpty)
+                .accessibilityIdentifier("Play playlist")
             }
         }
     }
@@ -618,9 +602,9 @@ private struct TrackSearchField: View {
         .padding(.leading, 16)
         .padding(.trailing, text.isEmpty ? 16 : 8)
         .frame(height: 46)
-        .background(.ultraThinMaterial, in: Capsule())
+        .background(MusicTheme.surface, in: RoundedRectangle(cornerRadius: 6))
         .overlay {
-            Capsule()
+            RoundedRectangle(cornerRadius: 6)
                 .stroke(
                     isFocused.wrappedValue
                         ? Color.accentColor.opacity(0.7)
@@ -662,12 +646,12 @@ private struct TrackRow: View {
                 HStack(spacing: 14) {
                     ArtworkView(
                         url: library.coverFileURL(named: track.coverFileName),
-                        size: 54,
-                        cornerRadius: 10
+                        size: 48,
+                        cornerRadius: 4
                     )
                     .overlay {
                         if isCurrent {
-                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            RoundedRectangle(cornerRadius: 4, style: .continuous)
                                 .fill(.black.opacity(0.45))
                             NowPlayingBars(isAnimating: player.isPlaying)
                         }
@@ -856,8 +840,8 @@ private struct PlayerIsland: View {
         .foregroundStyle(.primary)
         .padding(.leading, 10)
         .padding(.trailing, 8)
-        .frame(height: 72)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .frame(height: 64)
+        .background(MusicTheme.surface, in: RoundedRectangle(cornerRadius: 8))
         .overlay(alignment: .bottom) {
             if player.currentTrackID != nil {
                 PlaybackProgressLine()
@@ -865,11 +849,6 @@ private struct PlayerIsland: View {
                     .padding(.bottom, 1)
             }
         }
-        .overlay {
-            RoundedRectangle(cornerRadius: 26, style: .continuous)
-                .stroke(.white.opacity(0.16), lineWidth: 1)
-        }
-        .shadow(color: .black.opacity(0.35), radius: 24, y: 12)
         .buttonStyle(.plain)
     }
 }
@@ -958,7 +937,7 @@ private struct NowPlayingArtworkView: View {
                         ArtworkView(
                             url: coverURL,
                             size: min(UIScreen.main.bounds.width - 48, 390),
-                            cornerRadius: 24
+                            cornerRadius: 6
                         )
                         .blur(radius: track.hasLyrics ? 4 : 0)
                         .overlay {
@@ -971,9 +950,9 @@ private struct NowPlayingArtworkView: View {
                                 coverLyrics(for: track)
                             }
                         }
-                        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                         .overlay {
-                            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
                                 .strokeBorder(.white.opacity(0.15), lineWidth: 1)
                                 .allowsHitTesting(false)
                         }
@@ -982,7 +961,7 @@ private struct NowPlayingArtworkView: View {
                                 Image(systemName: "photo.badge.plus")
                                     .font(.headline.weight(.semibold))
                                     .frame(width: 48, height: 48)
-                                    .background(.ultraThinMaterial, in: Circle())
+                                    .background(MusicTheme.surface, in: Circle())
                                     .padding(14)
                                     .frame(
                                         maxWidth: track.hasLyrics ? nil : .infinity,
@@ -997,11 +976,10 @@ private struct NowPlayingArtworkView: View {
                         .shadow(color: .black.opacity(0.48), radius: 34, y: 22)
                         .padding(.top, 12)
 
-                        VStack(spacing: 7) {
+                        VStack(alignment: .leading, spacing: 4) {
                             Text(track.title)
-                                .font(.system(size: 28, weight: .bold, design: .rounded))
+                                .font(.system(size: 28, weight: .bold))
                                 .lineLimit(2)
-                                .multilineTextAlignment(.center)
 
                             Text(track.artist)
                                 .font(.title3.weight(.medium))
@@ -1015,6 +993,7 @@ private struct NowPlayingArtworkView: View {
                                     .lineLimit(1)
                             }
                         }
+                        .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.top, 24)
 
                         TrackTagsRow(track: track)
@@ -1111,8 +1090,7 @@ private struct NowPlayingArtworkView: View {
                 backgroundColors = colors
             }
         }
-        .tint(ArtworkPalette.accentColor(from: backgroundColors))
-        .accentColor(ArtworkPalette.accentColor(from: backgroundColors))
+        .tint(Color.accentColor)
         .onChange(of: coverPickerItem) { _, newItem in
             guard let newItem else { return }
             Task {
@@ -1177,27 +1155,7 @@ private struct NowPlayingArtworkView: View {
     }
 
     private var artworkBackground: some View {
-        ZStack {
-            LinearGradient(
-                colors: backgroundColors,
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-
-            RadialGradient(
-                colors: [backgroundColors[1].opacity(0.9), .clear],
-                center: UnitPoint(x: 0.88, y: 0.15),
-                startRadius: 0,
-                endRadius: 430
-            )
-
-            LinearGradient(
-                colors: [.black.opacity(0.08), .black.opacity(0.58)],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-        }
-        .ignoresSafeArea()
+        MusicTheme.background(artworkColor: backgroundColors[0])
     }
 }
 
@@ -1463,7 +1421,7 @@ private struct LyricLineView: View {
             }
 
             result = result + Text(source.substring(with: match.range))
-                .font(.system(size: 20, weight: .semibold, design: .rounded))
+                .font(.system(size: 20, weight: .semibold))
                 .foregroundColor(.white.opacity(0.68))
             location = NSMaxRange(match.range)
         }
@@ -1477,7 +1435,7 @@ private struct LyricLineView: View {
 
     private func mainText(_ value: String) -> Text {
         Text(value)
-            .font(.system(size: 30, weight: .bold, design: .rounded))
+            .font(.system(size: 30, weight: .bold))
             .foregroundColor(.white)
     }
 }
@@ -1558,7 +1516,7 @@ private struct QueueView: View {
             }
             .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
-            .background(Color(red: 0.06, green: 0.06, blue: 0.07).ignoresSafeArea())
+            .background(MusicTheme.canvas.ignoresSafeArea())
             .navigationTitle("Queue")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -1772,27 +1730,7 @@ private struct AppBackground: View {
     @State private var colors = ArtworkPalette.fallback
 
     var body: some View {
-        ZStack {
-            LinearGradient(
-                colors: colors,
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-
-            RadialGradient(
-                colors: [colors[1].opacity(0.72), .clear],
-                center: UnitPoint(x: 0.78, y: 0.02),
-                startRadius: 0,
-                endRadius: 480
-            )
-
-            LinearGradient(
-                colors: [.clear, .black.opacity(0.72)],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-        }
-        .ignoresSafeArea()
+        MusicTheme.background(artworkColor: colors[0])
         .task(id: artworkURL?.path) {
             guard let path = artworkURL?.path else {
                 withAnimation(.easeInOut(duration: 0.35)) {
@@ -1810,56 +1748,32 @@ private struct AppBackground: View {
     }
 }
 
+enum MusicTheme {
+    static let canvas = Color(white: 0.07)
+    static let surface = Color(white: 0.16)
+
+    static func background(artworkColor: Color) -> some View {
+        canvas.overlay {
+            LinearGradient(
+                stops: [
+                    .init(color: artworkColor.opacity(0.65), location: 0),
+                    .init(color: .clear, location: 0.60)
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+        }
+        .ignoresSafeArea()
+    }
+}
+
 private extension View {
     func spotifyCapsule() -> some View {
-        background(
-            .ultraThinMaterial,
-            in: Capsule()
-        )
-        .overlay {
-            Capsule()
-                .stroke(.white.opacity(0.14), lineWidth: 1)
-        }
+        background(MusicTheme.surface, in: Capsule())
     }
 
     func spotifyCircle() -> some View {
-        background(
-            .ultraThinMaterial,
-            in: Circle()
-        )
-        .overlay {
-            Circle()
-                .stroke(.white.opacity(0.14), lineWidth: 1)
-        }
-    }
-
-    func toggleActionButton(isOn: Bool) -> some View {
-        font(.headline.weight(.semibold))
-            .foregroundStyle(isOn ? Color.accentColor : .white)
-            .frame(maxWidth: .infinity)
-            .frame(height: 58)
-            .background(
-                isOn ? Color.accentColor.opacity(0.18) : Color.white.opacity(0.1),
-                in: Capsule()
-            )
-            .overlay {
-                Capsule()
-                    .stroke(isOn ? Color.accentColor.opacity(0.8) : .white.opacity(0.14), lineWidth: 1)
-            }
-            .contentShape(Capsule())
-            .animation(.smooth(duration: 0.2), value: isOn)
-    }
-
-    func mainActionButton(isActive: Bool = true) -> some View {
-        font(.headline.weight(.semibold))
-            .foregroundStyle(isActive ? .black : .white.opacity(0.58))
-            .frame(maxWidth: .infinity)
-            .frame(height: 58)
-            .background(
-                isActive ? Color.accentColor : Color.white.opacity(0.1),
-                in: Capsule()
-            )
-            .contentShape(Capsule())
+        background(MusicTheme.surface, in: Circle())
     }
 }
 

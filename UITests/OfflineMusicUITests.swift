@@ -43,6 +43,7 @@ final class OfflineMusicUITests: XCTestCase {
 
     func testWithoutSearchTheQueueIsTheAlbumOrder() {
         turnShuffleOff()
+        app.swipeUp()
         row("Night Swim").tap()
         XCTAssertEqual(queueTitles(), [
             "Concrete Bloom", "Afterglow Drive", "Midnight Arcade",
@@ -63,13 +64,13 @@ final class OfflineMusicUITests: XCTestCase {
         row("Night Bus to Nowhere").tap()
         XCTAssertEqual(queueTitles(), ["Slow Motion Summer", "Afterglow Drive"])
 
-        // Two tags show tracks with either of them.
+        // With both tags selected, only tracks carrying both stay in the queue.
         app.swipeDown()
         app.buttons["Tag drive"].swipeLeft()
         app.buttons["Tag gym"].tap()
         app.swipeUp()
         row("Slow Motion Summer").tap()
-        XCTAssertEqual(queueTitles(), ["Concrete Bloom", "Afterglow Drive", "Midnight Arcade"])
+        XCTAssertEqual(queueTitles(), ["Afterglow Drive"])
     }
 
     func testShuffleSurvivesRelaunchAndQueuesEveryOtherTrack() {

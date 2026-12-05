@@ -31,7 +31,7 @@ struct MCPSettingsView: View {
 
                 Section("Library safety") {
                     Label(library.dataSafetyStatus, systemImage: "checkmark.shield.fill")
-                        .foregroundStyle(.green)
+                        .foregroundStyle(Color.accentColor)
 
                     Button {
                         Task {
@@ -64,7 +64,7 @@ struct MCPSettingsView: View {
                 Section("ChatGPT, Claude / MCP") {
                     LabeledContent("Status") {
                         Text(library.syncStatus)
-                            .foregroundStyle(library.syncStatus == "Connected" ? .green : .secondary)
+                            .foregroundStyle(library.syncStatus == "Connected" ? Color.accentColor : .secondary)
                     }
 
                     VStack(alignment: .leading, spacing: 8) {
@@ -145,7 +145,7 @@ struct MCPSettingsView: View {
                 }
             }
             .scrollContentBackground(.hidden)
-            .background(Color.black)
+            .background(MusicTheme.canvas)
             .navigationTitle("Settings")
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
@@ -223,7 +223,7 @@ private struct PlaylistExportView: View {
         }
         .disabled(isPreparing || isShowingFiles)
         .scrollContentBackground(.hidden)
-        .background(Color.black)
+        .background(MusicTheme.canvas)
         .navigationTitle("Export playlists")
         .navigationBarBackButtonHidden(isPreparing)
         .interactiveDismissDisabled(isPreparing)
