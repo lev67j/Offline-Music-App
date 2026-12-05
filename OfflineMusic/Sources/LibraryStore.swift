@@ -46,8 +46,8 @@ final class LibraryStore: ObservableObject {
 
     }
 
-    func start() async {
-        guard !hasStarted else { return }
+    func start() async -> Bool {
+        guard !hasStarted else { return false }
         hasStarted = true
 
         let libraryURL = libraryURL
@@ -91,7 +91,7 @@ final class LibraryStore: ObservableObject {
             save()
         }
 
-        await syncNow()
+        return true
     }
 
     var selectedPlaylist: Playlist? {

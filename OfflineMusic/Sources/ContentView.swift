@@ -32,8 +32,9 @@ struct ContentView: View {
         .tint(albumAccentColor)
         .accentColor(albumAccentColor)
         .task {
-            await library.start()
+            guard await library.start() else { return }
             player.restorePlaybackState()
+            await library.syncNow()
         }
         .task(id: selectedPlaylistArtworkURL?.path) {
             guard let path = selectedPlaylistArtworkURL?.path else {
@@ -257,7 +258,7 @@ struct ContentView: View {
                     .spotifyCircle()
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("ChatGPT and MCP settings")
+            .accessibilityLabel("Settings")
 
             Button {
                 isImporting = true
@@ -325,6 +326,7 @@ struct ContentView: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(library.selectedTracks.isEmpty)
+                .accessibilityIdentifier("Play playlist")
 
                 Button {
                     player.toggleShuffle()

@@ -1,4 +1,5 @@
 import Foundation
+import Combine
 
 struct Track: Identifiable, Codable, Equatable {
     let id: UUID
@@ -235,5 +236,83 @@ enum LibraryExportFolderResolver {
         }
 
         throw Failure.manifestNotFound
+    }
+}
+
+/// Stored separately from audio and library snapshots so deleting a track keeps its history.
+struct TrackListeningHistory: Codable, Identifiable {
+    let id: UUID
+    var title: String
+    var dates: [Date] = []
+    var heardBeforeUpdate = false
+
+    var minimumCount: Int { dates.count + (heardBeforeUpdate ? 1 : 0) }
+
+    func during(year: Int?, calendar: Calendar) -> Self? {
+        guard let year else { return self }
+        var result = self
+        result.dates = dates.filter { calendar.component(.year, from: $0) == year }
+        result.heardBeforeUpdate = false
+        return result.dates.isEmpty ? nil : result
+    }
+}
+
+@MainActor
+final class ListeningHistory: ObservableObject {
+    @Published private(set) var tracks: [UUID: TrackListeningHistory] = [:]
+    @Published private(set) var storageError: String?
+    private let directory: URL
+    private var loaded = false
+    private var unreadableFiles: Set<URL> = []
+
+    init(supportURL: URL) {
+        directory = supportURL.appendingPathComponent("ListeningHistory", isDirectory: true)
+    }
+
+    private func loadIfNeeded() throws {
+        guard !loaded else { return }
+        let manager = FileManager.default
+        try manager.createDirectory(at: directory, withIntermediateDirectories: true)
+        let files = try manager.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+        var records: [UUID: TrackListeningHistory] = [:]
+        for file in files where file.pathExtension == "json" {
+            do {
+                let entry = try JSONDecoder().decode(TrackListeningHistory.self, from: Data(contentsOf: file))
+                records[entry.id] = entry
+            } catch {
+                unreadableFiles.insert(file)
+                storageError = error.localizedDescription
+            }
+        }
+        tracks = records
+        loaded = true
+    }
+
+    func load() {
+        do { try loadIfNeeded() } catch { storageError = error.localizedDescription }
+    }
+
+    @discardableResult
+    func record(_ track: Track, at date: Date?) -> Bool {
+        do {
+            try loadIfNeeded()
+            let file = directory.appendingPathComponent(track.id.uuidString + ".json")
+            guard !unreadableFiles.contains(file) else { return false }
+            var entry = tracks[track.id] ?? TrackListeningHistory(id: track.id, title: track.title)
+            if let date {
+                entry.dates.append(date)
+            } else {
+                guard !entry.heardBeforeUpdate else { return true }
+                entry.heardBeforeUpdate = true
+            }
+            entry.title = track.title
+            let data = try JSONEncoder().encode(entry)
+            try data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            tracks[track.id] = entry
+            return true
+        } catch {
+            storageError = error.localizedDescription
+            return false
+        }
     }
 }

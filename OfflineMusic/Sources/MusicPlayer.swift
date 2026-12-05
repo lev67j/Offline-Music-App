@@ -12,6 +12,7 @@ final class MusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
     }
     @Published private(set) var isShuffleEnabled = false
 
+    let listeningHistory: ListeningHistory
     private let library: LibraryStore
     private let audioSession = AVAudioSession.sharedInstance()
     private let nowPlayingCenter = MPNowPlayingInfoCenter.default()
@@ -38,8 +39,10 @@ final class MusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
     /// Where the restored track stopped, applied when playback resumes.
     private var restoredPosition: TimeInterval?
     private var didRestoreState = false
+    private var continuesPreviousPlay = false
 
     init(library: LibraryStore) {
+        listeningHistory = ListeningHistory(supportURL: library.supportURL)
         self.library = library
         super.init()
     }
@@ -238,7 +241,7 @@ final class MusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
         shuffleRounds[playlistID] = round
     }
 
-    private func play(trackID: UUID, queue: [UUID]? = nil) {
+    private func play(trackID: UUID, queue: [UUID]? = nil, resuming: Bool = false) {
         guard let track = library.track(id: trackID) else { return }
         configurePlaybackIfNeeded()
         let url = library.audioFileURL(for: track)
@@ -249,13 +252,16 @@ final class MusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
             newPlayer.prepareToPlay()
             activateAudioSession()
             player?.stop()
-            player = newPlayer
             restoredPosition = nil
             guard newPlayer.play() else {
+                player = nil
                 isPlaying = false
                 updateNowPlayingInfo()
                 return
             }
+            player = newPlayer
+            continuesPreviousPlay = true
+            if !resuming { listeningHistory.record(track, at: Date()) }
             if !isNavigatingHistory,
                let currentTrackID,
                currentTrackID != trackID {
@@ -280,7 +286,7 @@ final class MusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
     private func resumeRestoredTrack() {
         guard let currentTrackID else { return }
         let position = restoredPosition
-        play(trackID: currentTrackID, queue: library.queue.map(\.trackID))
+        play(trackID: currentTrackID, queue: library.queue.map(\.trackID), resuming: continuesPreviousPlay)
         if let position, position > 1, let player, position < player.duration - 1 {
             player.currentTime = position
             updateNowPlayingInfo()
@@ -353,6 +359,8 @@ final class MusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
         var contextResults: [UUID]?
         var contextOnlyVisible: Bool?
         var playedTrackIDs: [UUID]
+        var continuesPreviousPlay: Bool?
+        var usesListeningHistory: Bool?
         var shuffleRounds: [UUID: [UUID]]
     }
 
@@ -364,11 +372,20 @@ final class MusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
     /// Call once the library has loaded.
     func restorePlaybackState() {
         guard !didRestoreState else { return }
-        didRestoreState = true
+        defer { didRestoreState = true }
+        listeningHistory.load()
         guard let data = try? Data(contentsOf: stateURL),
               let state = try? JSONDecoder().decode(SavedState.self, from: data)
         else { return }
 
+        if state.usesListeningHistory != true {
+            var heard = Set(state.playedTrackIDs)
+            for round in state.shuffleRounds.values { heard.formUnion(round) }
+            if let current = state.currentTrackID { heard.insert(current) }
+            for id in heard {
+                if let track = library.track(id: id) { listeningHistory.record(track, at: nil) }
+            }
+        }
         isShuffleEnabled = state.isShuffleEnabled
         repeatMode = state.repeatMode
         contextPlaylistID = state.contextPlaylistID
@@ -379,6 +396,7 @@ final class MusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
         if let trackID = state.currentTrackID, library.track(id: trackID) != nil {
             currentTrackID = trackID
             restoredPosition = state.position
+            continuesPreviousPlay = state.continuesPreviousPlay ?? true
         }
     }
 
@@ -393,6 +411,8 @@ final class MusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
             contextResults: contextResults,
             contextOnlyVisible: contextOnlyVisible,
             playedTrackIDs: Array(playedTrackIDs),
+            continuesPreviousPlay: continuesPreviousPlay,
+            usesListeningHistory: true,
             shuffleRounds: shuffleRounds.mapValues(Array.init)
         )
         guard let data = try? JSONEncoder().encode(state) else { return }
@@ -400,10 +420,12 @@ final class MusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
     }
 
     private func stopPlayback() {
+        continuesPreviousPlay = false
         player?.stop()
         player = nil
         isPlaying = false
         nowPlayingCenter.nowPlayingInfo = nil
+        savePlaybackState()
     }
 
     private func configureAudioSession() {

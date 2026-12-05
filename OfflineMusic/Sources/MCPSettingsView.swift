@@ -2,6 +2,7 @@ import SwiftUI
 import UIKit
 
 struct MCPSettingsView: View {
+    @EnvironmentObject private var player: MusicPlayer
     @EnvironmentObject private var library: LibraryStore
     @Environment(\.dismiss) private var dismiss
     @State private var isImportingLibrary = false
@@ -11,6 +12,14 @@ struct MCPSettingsView: View {
     var body: some View {
         NavigationStack {
             List {
+                Section {
+                    NavigationLink {
+                        ListeningHistoryView(history: player.listeningHistory)
+                    } label: {
+                        Label("Listening history", systemImage: "clock")
+                    }
+                }
+
                 Section("Playlists") {
                     NavigationLink {
                         PlaylistExportView()
@@ -261,5 +270,61 @@ private struct PlaylistExportView: View {
                 isShowingError = true
             }
         }
+    }
+}
+
+private struct ListeningHistoryView: View {
+    @ObservedObject var history: ListeningHistory
+    @Environment(\.calendar) private var calendar
+    @State private var year: Int?
+
+    var body: some View {
+        let years = Set(history.tracks.values.flatMap { track in
+            track.dates.map { calendar.component(.year, from: $0) }
+        }).sorted(by: >)
+        let tracks = history.tracks.values.compactMap { $0.during(year: year, calendar: calendar) }
+            .sorted {
+                if $0.minimumCount != $1.minimumCount { return $0.minimumCount > $1.minimumCount }
+                if $0.title == $1.title { return $0.id.uuidString < $1.id.uuidString }
+                return $0.title.localizedStandardCompare($1.title) == .orderedAscending
+            }
+
+        List {
+            if let error = history.storageError {
+                Text("History storage error: \(error)").foregroundStyle(.secondary)
+            }
+            Section {
+                Picker("Period", selection: $year) {
+                    Text("All time").tag(Int?.none)
+                    ForEach(years, id: \.self) { Text(String($0)).tag(Optional($0)) }
+                }
+            } footer: {
+                Text("Each time a track starts counts as one play. Resuming after a pause continues the same play.")
+            }
+            if tracks.isEmpty {
+                ContentUnavailableView("No plays yet", systemImage: "music.note")
+            } else {
+                Section("Most played") {
+                    ForEach(tracks) { track in
+                        NavigationLink {
+                            List {
+                                if track.heardBeforeUpdate {
+                                    Text("Played at least once before the update. The date and exact count are unknown.")
+                                }
+                                ForEach(Array(track.dates.sorted(by: >).enumerated()), id: \.offset) { item in
+                                    Text(item.element.formatted(date: .long, time: .standard))
+                                        .accessibilityIdentifier("Listening date")
+                                }
+                            }
+                            .navigationTitle(track.title)
+                        } label: {
+                            LabeledContent(track.title, value: track.heardBeforeUpdate ? "≥ \(track.minimumCount)" : String(track.minimumCount))
+                        }
+                        .accessibilityIdentifier("Listening history: \(track.title)")
+                    }
+                }
+            }
+        }
+        .navigationTitle("Listening history")
     }
 }

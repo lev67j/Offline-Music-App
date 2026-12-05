@@ -24,6 +24,23 @@ final class OfflineMusicUITests: XCTestCase {
         XCTAssertEqual(queueTitles(), ["Midnight Arcade", "Night Shift Lullaby", "Sugar Cloud"])
     }
 
+    func testOpeningAPlayedTrackShowsItsListeningDatesAfterRelaunch() {
+        turnShuffleOff()
+        search("Glass Garden")
+        app.swipeDown()
+        app.buttons["Play playlist"].tap()
+        XCTAssertTrue(app.buttons["Now playing: Glass Garden, Lumen Drift"].waitForExistence(timeout: 5))
+        app.terminate()
+        app.launch()
+        app.buttons["Settings"].tap()
+        app.buttons["Listening history"].tap()
+        let labeledTrack = app.buttons["Listening history: Glass Garden"]
+        XCTAssertTrue(labeledTrack.waitForExistence(timeout: 5))
+        labeledTrack.tap()
+        XCTAssertTrue(app.navigationBars["Glass Garden"].exists)
+        XCTAssertTrue(app.staticTexts["Listening date"].firstMatch.exists)
+    }
+
     func testWithoutSearchTheQueueIsTheAlbumOrder() {
         turnShuffleOff()
         row("Night Swim").tap()
