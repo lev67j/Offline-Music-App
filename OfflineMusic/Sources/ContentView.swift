@@ -894,6 +894,100 @@ private struct NowPlayingBars: View {
     }
 }
 
+private struct PlayingLyrics: View {
+    @EnvironmentObject private var player: MusicPlayer
+    let track: Track
+    let timeline: LyricTimeline
+    @State private var matched: LyricTimeline?
+
+    var body: some View {
+        let timing = matched ?? timeline
+        let plain = timeline.lines.filter { !$0.isEmpty && !($0.hasPrefix("[") && $0.hasSuffix("]")) }
+        TimelineView(.periodic(from: .now, by: 0.1)) { _ in
+            let position = player.playbackPosition
+            let duration = player.playbackDuration
+            let line = timing.cues.isEmpty
+                ? estimatedLine(plain, position: position, duration: duration)
+                : timing.line(at: position)
+            if let line, player.currentTrackID == track.id {
+                Text(verbatim: line)
+                    .font(.title.bold())
+                    .multilineTextAlignment(.center)
+                    .minimumScaleFactor(0.5)
+                    .padding(.horizontal, 22)
+                    .padding(.vertical, 62)
+                    .accessibilityIdentifier("coverLyrics")
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if timing.cues.isEmpty && plain.count > 1 {
+                Text("Approximate timing")
+                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(.white.opacity(0.8))
+                    .padding(.bottom, 24)
+            }
+        }
+        .task {
+            guard timeline.cues.isEmpty, let synced = await LyricLookup.match(track, lines: plain),
+                  !Task.isCancelled else { return }
+            matched = synced
+        }
+    }
+
+    private func estimatedLine(_ lines: [String], position: Double, duration: Double) -> String? {
+        guard !lines.isEmpty, duration.isFinite, duration > 0, position.isFinite else { return nil }
+        let fraction = min(max(position / duration, 0), 1)
+        return lines[min(Int(fraction * Double(lines.count)), lines.count - 1)]
+    }
+}
+
+private enum LyricLookup {
+    private struct Result: Decodable {
+        let duration: Double?
+        let syncedLyrics: String?
+    }
+
+    static func match(_ track: Track, lines: [String]) async -> LyricTimeline? {
+        guard !lines.isEmpty, track.duration > 0, !track.artist.isEmpty,
+              track.artist != "Unknown Artist", !track.title.isEmpty else { return nil }
+        let cache = URL.cachesDirectory.appendingPathComponent("lyrics-\(track.id).lrc")
+        let words = normalized(lines.joined())
+        guard !words.isEmpty else { return nil }
+        func verified(_ source: String) -> LyricTimeline? {
+            let candidate = LyricTimeline(source)
+            guard !candidate.cues.isEmpty, normalized(candidate.lines.joined()) == words else { return nil }
+            return candidate
+        }
+        if let source = try? String(contentsOf: cache, encoding: .utf8), let cached = verified(source) {
+            return cached
+        }
+        guard !UserDefaults.standard.bool(forKey: "OfflineMusicCloudSyncDisabled"),
+              var url = URLComponents(string: "https://lrclib.net/api/search") else { return nil }
+        url.queryItems = [URLQueryItem(name: "track_name", value: track.title),
+                          URLQueryItem(name: "artist_name", value: track.artist)]
+        guard let endpoint = url.url else { return nil }
+        var request = URLRequest(url: endpoint, timeoutInterval: 8)
+        request.setValue("OfflineMusic/1.1 (https://github.com/lev67j/Offline-Music-App)", forHTTPHeaderField: "User-Agent")
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+            let results = try JSONDecoder().decode([Result].self, from: data)
+            for result in results {
+                guard let duration = result.duration, abs(duration - track.duration) <= 2,
+                      let source = result.syncedLyrics, let synced = verified(source) else { continue }
+                try Task.checkCancellation()
+                try? source.write(to: cache, atomically: true, encoding: .utf8)
+                return synced
+            }
+        } catch { return nil }
+        return nil
+    }
+
+    private static func normalized(_ text: String) -> String {
+        text.lowercased().filter { $0.isLetter || $0.isNumber }
+    }
+}
+
 private struct NowPlayingArtworkView: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var library: LibraryStore
@@ -902,15 +996,17 @@ private struct NowPlayingArtworkView: View {
     let trackID: UUID
     @State private var coverPickerItem: PhotosPickerItem?
     @State private var backgroundColors = ArtworkPalette.fallback
-    @State private var isEditingLyrics = false
+    @State private var editingTrackID: UUID?
+    private var displayedTrackID: UUID { editingTrackID ?? player.currentTrackID ?? trackID }
     @State private var lyricsDraft = ""
 
     var body: some View {
         ZStack {
             artworkBackground
 
-            if let track = library.track(id: trackID) {
+            if let track = library.track(id: displayedTrackID) {
                 let coverURL = library.coverFileURL(named: track.coverFileName)
+                let timeline = LyricTimeline(track.lyrics ?? "")
 
                 ScrollView {
                     VStack(spacing: 0) {
@@ -943,7 +1039,8 @@ private struct NowPlayingArtworkView: View {
                                     startPoint: .top, endPoint: .bottom
                                 )
 
-                                coverLyrics(for: track)
+                                PlayingLyrics(track: track, timeline: timeline)
+                                    .id(LyricSource(id: track.id, lyrics: track.lyrics))
                             }
                         }
                         .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
@@ -995,7 +1092,7 @@ private struct NowPlayingArtworkView: View {
                                 .padding(.top, 24)
                         }
 
-                        if isEditingLyrics {
+                        if editingTrackID != nil {
                             VStack(spacing: 14) {
                                 TextEditor(text: $lyricsDraft)
                                     .font(.body)
@@ -1015,7 +1112,7 @@ private struct NowPlayingArtworkView: View {
                                 HStack(spacing: 12) {
                                     Button("Cancel") {
                                         withAnimation(.smooth(duration: 0.2)) {
-                                            isEditingLyrics = false
+                                            editingTrackID = nil
                                         }
                                     }
                                     .frame(maxWidth: .infinity)
@@ -1025,7 +1122,7 @@ private struct NowPlayingArtworkView: View {
                                     Button("Save") {
                                         library.setLyrics(lyricsDraft, for: track.id)
                                         withAnimation(.smooth(duration: 0.2)) {
-                                            isEditingLyrics = false
+                                            editingTrackID = nil
                                         }
                                     }
                                     .fontWeight(.semibold)
@@ -1041,7 +1138,7 @@ private struct NowPlayingArtworkView: View {
                             VStack(alignment: .leading, spacing: 12) {
                                 lyricsEditButton(for: track)
 
-                                ForEach(Array(lyricLines(for: track).enumerated()), id: \.offset) { _, line in
+                                ForEach(Array(timeline.lines.enumerated()), id: \.offset) { _, line in
                                     LyricLineView(line: line)
                                 }
                             }
@@ -1086,10 +1183,11 @@ private struct NowPlayingArtworkView: View {
         .tint(Color.accentColor)
         .onChange(of: coverPickerItem) { _, newItem in
             guard let newItem else { return }
+            let target = displayedTrackID
             Task {
                 if let data = try? await newItem.loadTransferable(type: Data.self) {
                     await MainActor.run {
-                        library.setCover(data: data, for: trackID)
+                        library.setCover(data: data, for: target)
                         player.refreshNowPlayingInfo()
                     }
                 }
@@ -1098,39 +1196,16 @@ private struct NowPlayingArtworkView: View {
         }
     }
 
-    private func coverLyrics(for track: Track) -> some View {
-        let lines = lyricLines(for: track).filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
-        return GeometryReader { geometry in
-            ScrollView(.vertical) {
-                LazyVStack(spacing: 0) {
-                    ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
-                        ViewThatFits(in: .vertical) {
-                            Text(verbatim: line)
-                            ScrollView { Text(verbatim: line) }
-                        }
-                        .font(.title.bold())
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal, 24)
-                        .frame(width: geometry.size.width, height: geometry.size.height)
-                    }
-                }
-            }
-            .scrollTargetBehavior(.paging)
-            .scrollIndicators(.hidden)
-            .accessibilityIdentifier("coverLyrics")
-        }
-        .padding(.vertical, 66)
-    }
-
-    private func lyricLines(for track: Track) -> [String] {
-        (track.lyrics ?? "").components(separatedBy: .newlines)
+    private struct LyricSource: Hashable {
+        let id: UUID
+        let lyrics: String?
     }
 
     private func lyricsEditButton(for track: Track) -> some View {
         Button {
             lyricsDraft = track.lyrics ?? ""
             withAnimation(.smooth(duration: 0.2)) {
-                isEditingLyrics = true
+                editingTrackID = track.id
             }
         } label: {
             Label(track.hasLyrics ? "Edit Lyrics" : "Add Lyrics", systemImage: "pencil")
@@ -1143,7 +1218,7 @@ private struct NowPlayingArtworkView: View {
     }
 
     private var artworkURL: URL? {
-        guard let track = library.track(id: trackID) else { return nil }
+        guard let track = library.track(id: displayedTrackID) else { return nil }
         return library.coverFileURL(named: track.coverFileName)
     }
 

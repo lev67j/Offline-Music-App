@@ -316,3 +316,60 @@ final class ListeningHistory: ObservableObject {
         }
     }
 }
+
+/// An LRC timestamp starts a line. An empty timed line clears the overlay.
+struct LyricTimeline {
+    struct Cue {
+        let start: TimeInterval
+        let text: String
+    }
+
+    let lines: [String]
+    let cues: [Cue]
+
+    private static let timestamp = try! NSRegularExpression(
+        pattern: #"^\[(\d{1,4}):([0-5]?\d(?:[.,:]\d{1,3})?)\]"#
+    )
+
+    init(_ source: String) {
+        var offset: TimeInterval = 0
+        var parsed: [Cue] = []
+        var plain: [String] = []
+        for raw in source.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: .newlines) {
+            var line = raw.trimmingCharacters(in: .whitespaces)
+            if line.lowercased().hasPrefix("[offset:"), line.hasSuffix("]"),
+               let milliseconds = Double(line.dropFirst(8).dropLast()), milliseconds.isFinite {
+                offset = milliseconds / 1000
+                continue
+            }
+            if line.range(of: #"^\[(ar|al|ti|au|by|re|ve|length|id):.*\]$"#,
+                          options: [.regularExpression, .caseInsensitive]) != nil { continue }
+            var times: [TimeInterval] = []
+            while let match = Self.timestamp.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)) {
+                let value = line as NSString
+                let seconds = value.substring(with: match.range(at: 2))
+                    .replacingOccurrences(of: ",", with: ".").replacingOccurrences(of: ":", with: ".")
+                guard let minute = Double(value.substring(with: match.range(at: 1))),
+                      let second = Double(seconds) else { break }
+                times.append(minute * 60 + second)
+                line = value.substring(from: match.range.length).trimmingCharacters(in: .whitespaces)
+            }
+            plain.append(line)
+            for time in times { parsed.append(Cue(start: time, text: line)) }
+        }
+        // Positive LRC offsets advance the words relative to the recording.
+        cues = parsed.sorted { $0.start < $1.start }.map { Cue(start: $0.start - offset, text: $0.text) }
+        lines = cues.isEmpty ? plain : cues.map(\.text)
+    }
+
+    func line(at position: TimeInterval) -> String? {
+        var low = 0
+        var high = cues.count
+        while low < high {
+            let middle = (low + high) / 2
+            if cues[middle].start <= position { low = middle + 1 } else { high = middle }
+        }
+        guard low > 0, !cues[low - 1].text.isEmpty else { return nil }
+        return cues[low - 1].text
+    }
+}
